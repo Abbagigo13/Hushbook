@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bg" cx="22%" cy="12%" r="92%">
+      <stop offset="0" stop-color="#1c2a22"/>
+      <stop offset="0.52" stop-color="#101411"/>
+      <stop offset="1" stop-color="#090c0a"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="34%" r="46%">
+      <stop offset="0" stop-color="#c9a227" stop-opacity="0.2"/>
+      <stop offset="0.55" stop-color="#c9a227" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#c9a227" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="20" stdDeviation="26" flood-color="#000000" flood-opacity="0.38"/>
+    </filter>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Instrument+Serif:ital@0;1&amp;family=Inter:wght@400;500;600&amp;display=swap');
+      .serif { font-family: 'Instrument Serif', Georgia, 'Times New Roman', serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .sans { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    </style>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+  <rect x="34" y="34" width="956" height="956" rx="58" fill="none" stroke="#faf7ee" stroke-opacity="0.12" stroke-width="2"/>
+
+  <g stroke="#faf7ee" stroke-opacity="0.08" stroke-width="1.5">
+    <line x1="150" y1="172" x2="256" y2="230"/>
+    <line x1="256" y1="230" x2="334" y2="154"/>
+    <line x1="760" y1="180" x2="862" y2="128"/>
+    <line x1="862" y1="128" x2="916" y2="232"/>
+    <line x1="128" y1="720" x2="218" y2="794"/>
+    <line x1="218" y1="794" x2="318" y2="742"/>
+    <line x1="760" y1="826" x2="846" y2="774"/>
+    <line x1="846" y1="774" x2="912" y2="858"/>
+  </g>
+  <g opacity="0.62">
+    <circle cx="150" cy="172" r="4" fill="#c9a227"/>
+    <circle cx="256" cy="230" r="3" fill="#1f3d2b"/>
+    <circle cx="334" cy="154" r="4" fill="#b4552d"/>
+    <circle cx="760" cy="180" r="3" fill="#c9a227"/>
+    <circle cx="862" cy="128" r="4" fill="#1f3d2b"/>
+    <circle cx="916" cy="232" r="3" fill="#b4552d"/>
+    <circle cx="128" cy="720" r="3" fill="#1f3d2b"/>
+    <circle cx="218" cy="794" r="4" fill="#c9a227"/>
+    <circle cx="318" cy="742" r="3" fill="#b4552d"/>
+    <circle cx="760" cy="826" r="4" fill="#1f3d2b"/>
+    <circle cx="846" cy="774" r="3" fill="#c9a227"/>
+    <circle cx="912" cy="858" r="3" fill="#b4552d"/>
+    <circle cx="700" cy="340" r="3" fill="#faf7ee"/>
+    <circle cx="310" cy="430" r="2.5" fill="#faf7ee"/>
+    <circle cx="760" cy="520" r="2.5" fill="#faf7ee"/>
+    <circle cx="184" cy="540" r="2.5" fill="#faf7ee"/>
+  </g>
+
+  <g filter="url(#shadow)">
+    <circle cx="512" cy="352" r="146" fill="#1f3d2b"/>
+    <circle cx="512" cy="352" r="146" fill="none" stroke="#faf7ee" stroke-opacity="0.16" stroke-width="2"/>
+    <circle cx="512" cy="352" r="102" fill="none" stroke="#faf7ee" stroke-width="4"/>
+    <circle cx="512" cy="352" r="64" fill="none" stroke="#c9a227" stroke-width="4"/>
+    <path d="M512 242v220M402 352h220" stroke="#faf7ee" stroke-width="3" opacity="0.5"/>
+    <path d="M472 418l40 40 72-84" fill="none" stroke="#c9a227" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <text x="512" y="668" text-anchor="middle" class="serif" font-size="158" fill="#faf7ee" letter-spacing="-3">Hushbook</text>
+  <text x="512" y="760" text-anchor="middle" class="mono" font-size="26" fill="#c9a227" letter-spacing="8">PRIVATE BOOKS · BNB CHAIN</text>
+
+  <line x1="372" y1="828" x2="652" y2="828" stroke="#faf7ee" stroke-opacity="0.18" stroke-width="2"/>
+  <text x="512" y="884" text-anchor="middle" class="mono" font-size="20" fill="#faf7ee" fill-opacity="0.55" letter-spacing="3">PRIVACY POOLS V2 · FDUSD · PPUSDT</text>
+</svg>
