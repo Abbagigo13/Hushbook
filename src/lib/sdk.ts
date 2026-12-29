@@ -1,11 +1,13 @@
 import {
   CryptoService,
   DEFAULT_CIRCUIT_MANIFEST,
+  LocalStorageService,
   NoteComputationService,
   PoolSessionBuilder,
   PoseidonHashService,
   relayerInfoFromDetails,
   type CircuitManifest,
+  type EncryptedStorageService,
   type EvmPoolSession,
   type Hex,
   type ICircuitArtifacts,
@@ -16,6 +18,7 @@ import {
 } from "@0xbow/privacy-pools-v2-sdk";
 import type { Account, Address, Chain, PublicClient, Transport, WalletClient } from "viem";
 
+import { SDK_STORAGE_KEYS, openEncryptedStore } from "./secureStorage";
 import {
   ASP_URL,
   BNB_DEPLOYMENT,
@@ -115,12 +118,41 @@ export async function fetchRelayerChainDetails(
   return chain;
 }
 
+/**
+ * Note and payment-request state is sealed at rest (XChaCha20-Poly1305 with a
+ * scrypt-derived key) under a passphrase that exists only in memory. State
+ * written in plaintext by an earlier version is copied into the sealed store
+ * once and then removed.
+ */
+export async function createEncryptedStorage(
+  ownerAddress: Address,
+  passphrase: string,
+): Promise<EncryptedStorageService> {
+  const owner = ownerAddress.toLowerCase();
+  const sealed = openEncryptedStore(`hushbook:enc:${owner}`, passphrase);
+  const legacy = new LocalStorageService({ prefix: `hushbook:${owner}` });
+  for (const key of Object.values(SDK_STORAGE_KEYS)) {
+    let legacyValue: unknown = null;
+    try {
+      legacyValue = await legacy.get(key);
+    } catch {
+      continue;
+    }
+    if (legacyValue === null) continue;
+    const existing = await sealed.get(key).catch(() => null);
+    if (existing === null) await sealed.set(key, legacyValue);
+    await legacy.delete(key);
+  }
+  return sealed;
+}
+
 export async function buildSession(params: {
   ownerAddress: Address;
   rpcUrl: string;
   walletClient: AnyWalletClient;
   protocolKeys: ProtocolKeys;
   chainDetails: RelayerChainDetails;
+  storagePassphrase: string;
   relayerUrl?: string;
   aspUrl?: string;
   circuitArtifactsUrl?: string;
@@ -130,6 +162,7 @@ export async function buildSession(params: {
     { url: relayerUrl, name: "0xBow Relayer" },
     params.chainDetails,
   );
+  const storage = await createEncryptedStorage(params.ownerAddress, params.storagePassphrase);
 
   const baseConfig = {
     chainId: BSC_CHAIN_ID,
@@ -140,10 +173,6 @@ export async function buildSession(params: {
     relayers: [relayerInfo],
     deployment: BNB_DEPLOYMENT,
     deploymentBlock: BNB_DEPLOYMENT_BLOCK,
-    persistentStorage: {
-      type: "local" as const,
-      prefix: `hushbook:${params.ownerAddress.toLowerCase()}`,
-    },
     walletInteractor: { type: "viem" as const, walletClient: params.walletClient },
   };
 
@@ -151,6 +180,7 @@ export async function buildSession(params: {
   if (artifactsUrl) {
     const session = await PoolSessionBuilder.fromConfig(baseConfig)
       .withRelayerDetails(params.chainDetails)
+      .withStorageService(storage)
       .withCircuitArtifacts(new FetchCircuitArtifacts(artifactsUrl))
       .create();
     return session as unknown as EvmPoolSession;
@@ -162,6 +192,7 @@ export async function buildSession(params: {
     circuitManifest: normalizeCircuitManifest(DEFAULT_CIRCUIT_MANIFEST),
   })
     .withRelayerDetails(params.chainDetails)
+    .withStorageService(storage)
     .create();
   return session as unknown as EvmPoolSession;
 }

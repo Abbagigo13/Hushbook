@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { useSession } from "../context/SessionContext";
-import { TOKENS } from "../lib/constants";
+import { MIN_INVOICE_AMOUNT, TOKENS } from "../lib/constants";
 import { friendlyError } from "../lib/errors";
-import { formatDate, formatTokenAmount, shortAddress, toHexAmount } from "../lib/format";
+import { formatDate, formatTokenAmount, parseAmount, toHexAmount } from "../lib/format";
 import {
-  encodeInvoiceShare,
+  buildUnsignedInvoicePayload,
   findInvoiceNote,
+  hasValidShareSignature,
   invoiceShareUrl,
   loadInvoices,
   nextInvoiceNumber,
@@ -16,7 +17,7 @@ import {
   type Invoice,
 } from "../lib/invoices";
 import { buildPaymentReceipt } from "../lib/receipts";
-import { parseAmount } from "../lib/format";
+import { invoiceSigningMessage } from "../lib/signing";
 import {
   Button,
   Callout,
@@ -32,13 +33,13 @@ import {
 } from "../components/ui";
 import { IconArrow, IconCheck, IconFile, IconReceipt } from "../components/icons";
 
-const MIN_FDUSD = 10n * 10n ** 18n;
-
 export function Invoices() {
   const {
     address,
     session,
     status,
+    walletClient,
+    storagePassphrase,
     businessName,
     setBusinessName,
     accountExport,
@@ -47,6 +48,9 @@ export function Invoices() {
   } = useSession();
   const navigate = useNavigate();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [bookLoaded, setBookLoaded] = useState(false);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [signingId, setSigningId] = useState<string | null>(null);
   const [clientName, setClientName] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [description, setDescription] = useState("");
@@ -59,22 +63,77 @@ export function Invoices() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!address) {
+    let cancelled = false;
+    setBookLoaded(false);
+    setStorageError(null);
+    if (!address || !storagePassphrase) {
       setInvoices([]);
       return;
     }
-    setInvoices(loadInvoices(address));
-  }, [address]);
+    loadInvoices(address, storagePassphrase)
+      .then((loaded) => {
+        if (cancelled) return;
+        setInvoices(loaded);
+        setBookLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setStorageError(
+          "Your saved invoices could not be decrypted. They were left untouched. Sign in with the same wallet that created them.",
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [address, storagePassphrase]);
 
   useEffect(() => {
-    if (!address || !accountExport) return;
-    setInvoices((prev) => {
-      const { invoices: next, changed } = syncInvoicesWithAccount(prev, accountExport);
-      if (!changed) return prev;
-      saveInvoices(address, next);
-      return next;
+    if (!address || !storagePassphrase || !accountExport || !bookLoaded) return;
+    const { invoices: next, changed } = syncInvoicesWithAccount(invoices, accountExport);
+    if (!changed) return;
+    setInvoices(next);
+    void saveInvoices(address, next, storagePassphrase).catch((err) =>
+      setStorageError(friendlyError(err)),
+    );
+    // Reconcile only when new notes arrive or the book finishes loading.
+  }, [accountExport, address, storagePassphrase, bookLoaded]);
+
+  async function persist(next: Invoice[]): Promise<void> {
+    if (!address || !storagePassphrase || !bookLoaded) {
+      throw new Error("Your invoice book is still locked. Wait for it to load and try again.");
+    }
+    setInvoices(next);
+    await saveInvoices(address, next, storagePassphrase);
+  }
+
+  async function signInvoice(invoice: Invoice): Promise<Invoice> {
+    if (!walletClient || !address) throw new Error("Connect your wallet to sign the link.");
+    const unsigned = buildUnsignedInvoicePayload(invoice, businessName);
+    const signature = await walletClient.signMessage({
+      message: invoiceSigningMessage(unsigned),
     });
-  }, [accountExport, address]);
+    return {
+      ...invoice,
+      share: { merchantName: businessName, signer: address, signature },
+    };
+  }
+
+  async function handleSign(invoice: Invoice, thenCopy: boolean) {
+    setActionError(null);
+    setSigningId(invoice.id);
+    try {
+      const signed = await signInvoice(invoice);
+      await persist(invoices.map((item) => (item.id === invoice.id ? signed : item)));
+      if (thenCopy) {
+        await navigator.clipboard.writeText(invoiceShareUrl(signed, businessName));
+        setReceiptNotice(`Signed link for ${invoice.number} copied.`);
+      }
+    } catch (err) {
+      setActionError(friendlyError(err));
+    } finally {
+      setSigningId(null);
+    }
+  }
 
   if (status !== "ready" || !session || !address) {
     return (
@@ -95,6 +154,10 @@ export function Invoices() {
     setReceiptNotice(null);
     setActionError(null);
     if (!session || !address) return;
+    if (!bookLoaded) {
+      setFormError("Your invoice book is still unlocking. Try again in a moment.");
+      return;
+    }
     if (!clientName.trim()) {
       setFormError("Add a client name so you can reconcile the payment later.");
       return;
@@ -110,7 +173,7 @@ export function Invoices() {
       setFormError(friendlyError(err));
       return;
     }
-    if (amountBase < MIN_FDUSD) {
+    if (amountBase < MIN_INVOICE_AMOUNT) {
       setFormError("The pool minimum is 10 FDUSD. Use at least 10.");
       return;
     }
@@ -136,9 +199,15 @@ export function Invoices() {
         status: "open",
         paymentRequest: request,
       };
-      const next = [invoice, ...invoices];
-      setInvoices(next);
-      saveInvoices(address, next);
+      let stored = invoice;
+      try {
+        // The merchant wallet vouches for the link. If this is rejected the
+        // invoice is still saved and can be signed later from the ledger.
+        stored = await signInvoice(invoice);
+      } catch {
+        setActionError("The invoice was saved without a signature. Sign it before sharing the link.");
+      }
+      await persist([stored, ...invoices]);
       setLastCreatedId(invoice.id);
       setClientName("");
       setClientEmail("");
@@ -157,9 +226,9 @@ export function Invoices() {
     if (!window.confirm(`Remove ${invoice.number} from this device? This does not affect any on-chain payment.`)) {
       return;
     }
-    const next = invoices.filter((item) => item.id !== invoice.id);
-    setInvoices(next);
-    saveInvoices(address, next);
+    persist(invoices.filter((item) => item.id !== invoice.id)).catch((err) =>
+      setActionError(friendlyError(err)),
+    );
   }
 
   function makeReceipt(invoice: Invoice): string | null {
@@ -217,8 +286,13 @@ export function Invoices() {
         actions={<SyncButton />}
       />
 
+      {storageError ? (
+        <Callout tone="danger" title="Invoice book unavailable">
+          {storageError}
+        </Callout>
+      ) : null}
       {receiptNotice ? (
-        <Callout tone="success" title="Receipt ready">
+        <Callout tone="success" title="Done">
           {receiptNotice}{" "}
           <Link to="/app/audit" className="inline-link">
             Verify it in Audit
@@ -317,13 +391,29 @@ export function Invoices() {
                 </div>
                 <StatusPill tone="gold">Ready to send</StatusPill>
               </div>
-              <div className="share-link-row">
-                <code className="share-link">{invoiceShareUrl(lastCreated, businessName)}</code>
-                <CopyButton text={invoiceShareUrl(lastCreated, businessName)} label="Copy link" />
-              </div>
+              {hasValidShareSignature(lastCreated, businessName) ? (
+                <div className="share-link-row">
+                  <code className="share-link">{invoiceShareUrl(lastCreated, businessName)}</code>
+                  <CopyButton text={invoiceShareUrl(lastCreated, businessName)} label="Copy link" />
+                </div>
+              ) : (
+                <div className="share-link-row">
+                  <span className="muted">
+                    This link is not signed yet. Payers will refuse unsigned links.
+                  </span>
+                  <Button
+                    size="sm"
+                    onClick={() => void handleSign(lastCreated, true)}
+                    loading={signingId === lastCreated.id}
+                  >
+                    Sign & copy link
+                  </Button>
+                </div>
+              )}
               <p className="muted">
-                Keep this link private until you send it. Anyone with the link can pay the request,
-                and the payer sees the amount and description.
+                The link is signed by your wallet, so any edit to the amount, name or description
+                invalidates it. Payers see your wallet address as the signer, so tell them which
+                address to expect. Anyone with the link can pay the request.
               </p>
             </div>
           ) : null}
@@ -336,7 +426,11 @@ export function Invoices() {
               <h2>Business name</h2>
             </div>
           </div>
-          <Field label="Shown on payment links" hint="Stored only on this device." htmlFor="business-name">
+          <Field
+            label="Shown on payment links"
+            hint="Stored only on this device. Changing it means links must be signed again."
+            htmlFor="business-name"
+          >
             <input
               id="business-name"
               className="input"
@@ -351,6 +445,10 @@ export function Invoices() {
               <strong>{invoices.filter((invoice) => invoice.status === "open").length}</strong>
             </div>
             <div>
+              <span>Awaiting ASP</span>
+              <strong>{invoices.filter((invoice) => invoice.status === "pending").length}</strong>
+            </div>
+            <div>
               <span>Paid</span>
               <strong>{invoices.filter((invoice) => invoice.status === "paid").length}</strong>
             </div>
@@ -361,8 +459,9 @@ export function Invoices() {
           </div>
           <Callout tone="info" title="Reconciliation">
             Payments are matched by the request's pre-committed note slots. Click{" "}
-            <strong>Sync notes</strong> after a client pays; the SDK scans the ASP note feed and
-            marks the matching invoice paid.
+            <strong>Sync notes</strong> after a client pays. An invoice is marked paid only once
+            the ASP has attested the payment and it is spendable; until then it shows as awaiting
+            ASP.
           </Callout>
         </Card>
       </div>
@@ -411,17 +510,56 @@ export function Invoices() {
                     </span>
                   </div>
                   <div className="invoice-status">
-                    <StatusPill tone={invoice.status === "paid" ? "success" : "pending"}>
-                      {invoice.status === "paid" ? "Paid" : "Open"}
+                    <StatusPill
+                      tone={
+                        invoice.status === "paid"
+                          ? "success"
+                          : invoice.status === "pending"
+                            ? "gold"
+                            : "pending"
+                      }
+                    >
+                      {invoice.status === "paid"
+                        ? "Paid"
+                        : invoice.status === "pending"
+                          ? "Awaiting ASP"
+                          : invoice.receivedBaseUnits
+                            ? "Partly paid"
+                            : "Open"}
                     </StatusPill>
                     {invoice.paidTxHash ? <ExplorerLink hash={invoice.paidTxHash} label="View tx" /> : null}
+                    {invoice.status === "pending" ? (
+                      <span className="muted">Received, not spendable until the ASP attests it.</span>
+                    ) : null}
+                    {invoice.status === "open" && invoice.receivedBaseUnits ? (
+                      <span className="muted">
+                        Received {formatTokenAmount(BigInt(invoice.receivedBaseUnits), invoice.tokenId, 2)} of{" "}
+                        {formatTokenAmount(invoice.amountBaseUnits, invoice.tokenId, 2)}
+                      </span>
+                    ) : null}
+                    {invoice.extraPayments ? (
+                      <span className="form-error">
+                        {invoice.extraPayments} extra payment{invoice.extraPayments > 1 ? "s" : ""} received. Check for a double payment.
+                      </span>
+                    ) : null}
                     {invoice.status === "paid" && !paidNote ? (
                       <span className="muted">Note not synced yet</span>
                     ) : null}
                   </div>
                   <div className="invoice-actions">
-                    {invoice.status === "open" ? (
-                      <CopyButton text={link} label="Copy link" />
+                    {invoice.status !== "paid" ? (
+                      hasValidShareSignature(invoice, businessName) ? (
+                        <CopyButton text={link} label="Copy link" />
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void handleSign(invoice, true)}
+                          loading={signingId === invoice.id}
+                        >
+                          Sign & copy link
+                        </Button>
+                      )
                     ) : (
                       <>
                         <Button

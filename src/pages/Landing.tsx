@@ -169,8 +169,8 @@ export function Landing() {
                 </div>
                 <div className="mock-ledger-foot">
                   <div>
-                    <div className="mock-kicker">Settled privately</div>
-                    <div className="mock-hash mono">0x7c3a…91e4</div>
+                    <div className="mock-kicker">Example · settled privately</div>
+                    <div className="mock-hash mono">Sample data, not a real payment</div>
                   </div>
                   <div className="mock-total">
                     <span>Paid</span>

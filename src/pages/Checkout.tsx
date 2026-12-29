@@ -3,7 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import type { PaymentRequest } from "@0xbow/privacy-pools-v2-sdk";
 
 import { useSession } from "../context/SessionContext";
-import { ERC20_BALANCE_ABI, getTokenInfo, getTokenSymbol } from "../lib/constants";
+import { BSC_CHAIN_ID, ERC20_BALANCE_ABI, getTokenInfo, getTokenSymbol } from "../lib/constants";
+import { verifyInvoiceSignature, type SignatureCheck } from "../lib/signing";
 import { friendlyError } from "../lib/errors";
 import { formatAmount, formatDate, shortAddress } from "../lib/format";
 import {
@@ -79,6 +80,19 @@ export function Checkout() {
   }, [encoded]);
 
   const request: PaymentRequest | null = share?.request ?? null;
+  const [sigCheck, setSigCheck] = useState<SignatureCheck | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSigCheck(null);
+    if (!share) return;
+    verifyInvoiceSignature(share).then((result) => {
+      if (!cancelled) setSigCheck(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [share]);
 
   useEffect(() => {
     if (!address || !request) {
@@ -166,7 +180,8 @@ export function Checkout() {
   const expired = isPaymentRequestExpired(request);
   const paid = paidLocally || !!walletTxHash || !!privateTxHash;
   const busy = walletPaying || privatePaying;
-  const onBsc = chainId === 56;
+  const onBsc = chainId === BSC_CHAIN_ID;
+  const signatureOk = sigCheck?.status === "valid";
   const insufficient =
     walletBalance !== null && walletBalance < BigInt(request.amount) ? true : false;
 
@@ -184,6 +199,10 @@ export function Checkout() {
     if (!session || !noteComputation || !address) return;
     setWalletError(null);
     setPrivateError(null);
+    if (!signatureOk) {
+      setWalletError("This invoice link is not signed by a verified merchant wallet. Nothing was sent.");
+      return;
+    }
     if (expired) {
       setWalletError("This payment request has expired. Ask the merchant for a fresh link.");
       return;
@@ -214,6 +233,10 @@ export function Checkout() {
     if (!session) return;
     setPrivateError(null);
     setWalletError(null);
+    if (!signatureOk) {
+      setPrivateError("This invoice link is not signed by a verified merchant wallet. Nothing was sent.");
+      return;
+    }
     if (expired) {
       setPrivateError("This payment request has expired. Ask the merchant for a fresh link.");
       return;
@@ -293,6 +316,28 @@ export function Checkout() {
               <strong>{share.dueDate ? formatDate(new Date(share.dueDate).getTime()) : "On receipt"}</strong>
             </div>
           </div>
+          {sigCheck === null ? (
+            <Callout tone="info" title="Checking the merchant signature…">
+              Payment is disabled until the signature is verified.
+            </Callout>
+          ) : sigCheck.status === "valid" ? (
+            <Callout tone="success" title="Signed by this wallet">
+              <span className="mono">{sigCheck.signer}</span>
+              <div>
+                The invoice has not been altered since this wallet signed it. Only pay if you
+                recognise this address as {share.merchantName}. Hushbook cannot check that for you.
+              </div>
+            </Callout>
+          ) : sigCheck.status === "unsigned" ? (
+            <Callout tone="danger" title="Unsigned invoice link">
+              Anyone can create an unsigned link with any business name on it. Ask the merchant for
+              a freshly signed link.
+            </Callout>
+          ) : (
+            <Callout tone="danger" title="Signature check failed">
+              {sigCheck.reason} Do not pay this invoice.
+            </Callout>
+          )}
           <div className="invoice-preview-desc">{share.description}</div>
           <div className="invoice-preview-total">
             <span>Amount due</span>
@@ -397,7 +442,7 @@ export function Checkout() {
                     <Button
                       onClick={() => void handleWalletPay()}
                       loading={walletPaying}
-                      disabled={busy || paid || expired || insufficient}
+                      disabled={busy || paid || expired || insufficient || !signatureOk}
                       icon={<IconWallet width={16} height={16} />}
                     >
                       {walletPaying ? "Depositing…" : `Pay ${amountFormatted} from wallet`}
@@ -440,7 +485,7 @@ export function Checkout() {
                       variant="secondary"
                       onClick={() => void handlePrivatePay()}
                       loading={privatePaying}
-                      disabled={busy || paid || expired || !keystoreRegistered}
+                      disabled={busy || paid || expired || !keystoreRegistered || !signatureOk}
                       icon={<IconLock width={16} height={16} />}
                     >
                       {privatePaying ? "Proving & relaying…" : `Pay ${amountFormatted} privately`}

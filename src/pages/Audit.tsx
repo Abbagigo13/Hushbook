@@ -32,10 +32,17 @@ export function Audit() {
   useEffect(() => {
     try {
       const stored = sessionStorage.getItem("hushbook:lastReceipt");
-      if (stored) setRaw(stored);
+      if (stored) {
+        // Consume the handed-off receipt so its noteSecret does not linger in
+        // session storage, then verify it straight away.
+        sessionStorage.removeItem("hushbook:lastReceipt");
+        setRaw(stored);
+        void handleVerify(stored);
+      }
     } catch {
       // ignore
     }
+    // Runs once on arrival from the invoice ledger.
   }, []);
 
   async function handleVerify(input?: string) {
@@ -144,7 +151,7 @@ export function Audit() {
                   <h2>{overallOk ? "Receipt verified" : "Verification failed"}</h2>
                 </div>
                 <StatusPill tone={overallOk ? "success" : "danger"}>
-                  {overallOk ? "Valid" : `${failed.length} check(s) failed`}
+                  {checks.length - failed.length} of {checks.length} checks passed
                 </StatusPill>
               </div>
               <div className="check-list">
@@ -178,7 +185,7 @@ export function Audit() {
               <div className="panel-head">
                 <div>
                   <div className="eyebrow">How it works</div>
-                  <h2>Three checks, one payment</h2>
+                  <h2>Checks run on every receipt</h2>
                 </div>
               </div>
               <div className="check-list">
@@ -201,6 +208,20 @@ export function Audit() {
                   <div>
                     <strong>Confirm on BNB Chain</strong>
                     <p>PoolVault.commitments(commitment) must return a non-zero timestamp.</p>
+                  </div>
+                </div>
+                <div className="check-row">
+                  <span className="check-icon check-icon-neutral">4</span>
+                  <div>
+                    <strong>Receipt fields agree with the note</strong>
+                    <p>The shown amount, token and recipient must match the verified note.</p>
+                  </div>
+                </div>
+                <div className="check-row">
+                  <span className="check-icon check-icon-neutral">5</span>
+                  <div>
+                    <strong>Payment covers the invoice</strong>
+                    <p>When the receipt names an invoice, the note must be at least that amount.</p>
                   </div>
                 </div>
               </div>
@@ -254,6 +275,12 @@ export function Audit() {
                       <dt>Description</dt>
                       <dd>{receipt.invoice.description}</dd>
                     </div>
+                    {receipt.invoice.signer ? (
+                      <div>
+                        <dt>Invoice signed by</dt>
+                        <dd className="mono break">{receipt.invoice.signer}</dd>
+                      </div>
+                    ) : null}
                   </>
                 ) : null}
               </dl>

@@ -1,17 +1,31 @@
-import { describe, expect, it } from "vitest";
-import { NoteStatus } from "@0xbow/privacy-pools-v2-sdk";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LocalStorageService, NoteStatus } from "@0xbow/privacy-pools-v2-sdk";
 import type { AccountExport, Address, Hex, Note, PaymentRequest } from "@0xbow/privacy-pools-v2-sdk";
+import { privateKeyToAccount } from "viem/accounts";
 
 import { fromBase64Url, toBase64Url } from "../codec";
 import { formatAmount, parseAmount, shortAddress, toHexAmount } from "../format";
 import {
+  buildUnsignedInvoicePayload,
   decodeInvoiceShare,
+  encodeInvoicePayload,
   encodeInvoiceShare,
+  invoiceStorageKey,
+  loadInvoices,
   selectNotesForAmount,
   syncInvoicesWithAccount,
   type Invoice,
+  type InvoiceSharePayload,
 } from "../invoices";
 import { buildPaymentReceipt, parsePaymentReceipt, verifyPaymentReceipt } from "../receipts";
+import { createEncryptedStorage } from "../sdk";
+import {
+  SDK_STORAGE_KEYS,
+  deriveStoragePassphrase,
+  readSealed,
+  writeSealed,
+} from "../secureStorage";
+import { canonicalJson, invoiceSigningMessage, verifyInvoiceSignature } from "../signing";
 import { TOKENS } from "../constants";
 
 const OWNER = "0x1111111111111111111111111111111111111111" as Address;
@@ -189,6 +203,228 @@ describe("invoice reconciliation", () => {
     expect(result.changed).toBe(false);
     expect(result.invoices[0].status).toBe("open");
   });
+
+  function accountWith(notes: Note[]): AccountExport {
+    return { notes, syncCursor: "0x0", paymentRequests: [] } as unknown as AccountExport;
+  }
+
+  it("marks a pending (not yet attested) payment as pending, never paid", () => {
+    const request = makeRequest();
+    const note = makeNote({
+      commitment: hex(70),
+      noteAddressHash: request.noteAddressHashes[0],
+      value: request.amount,
+      label: hex(80),
+      status: NoteStatus.PENDING,
+    });
+    const result = syncInvoicesWithAccount([makeInvoice({ paymentRequest: request })], accountWith([note]));
+    expect(result.invoices[0].status).toBe("pending");
+  });
+
+  it("upgrades a pending invoice to paid once the note is active", () => {
+    const request = makeRequest();
+    const pending = makeNote({
+      commitment: hex(70),
+      noteAddressHash: request.noteAddressHashes[0],
+      value: request.amount,
+      label: hex(80),
+      status: NoteStatus.PENDING,
+    });
+    const first = syncInvoicesWithAccount([makeInvoice({ paymentRequest: request })], accountWith([pending]));
+    const active = { ...pending, status: NoteStatus.ACTIVE };
+    const second = syncInvoicesWithAccount(first.invoices, accountWith([active]));
+    expect(second.invoices[0].status).toBe("paid");
+  });
+
+  it("downgrades a legacy paid invoice whose note is still pending", () => {
+    const request = makeRequest();
+    const pending = makeNote({
+      commitment: hex(70),
+      noteAddressHash: request.noteAddressHashes[0],
+      value: request.amount,
+      label: hex(80),
+      status: NoteStatus.PENDING,
+    });
+    const legacy = makeInvoice({
+      paymentRequest: request,
+      status: "paid",
+      paidNoteCommitment: pending.commitment,
+    });
+    const result = syncInvoicesWithAccount([legacy], accountWith([pending]));
+    expect(result.invoices[0].status).toBe("pending");
+  });
+
+  it("accepts an overpayment and flags extra payments", () => {
+    const request = makeRequest();
+    const over = makeNote({
+      commitment: hex(71),
+      noteAddressHash: request.noteAddressHashes[0],
+      value: toHexAmount(150n * 10n ** 18n),
+      label: hex(81),
+    });
+    const dup = makeNote({
+      commitment: hex(72),
+      noteAddressHash: request.noteAddressHashes[0],
+      value: request.amount,
+      label: hex(82),
+    });
+    const result = syncInvoicesWithAccount([makeInvoice({ paymentRequest: request })], accountWith([over, dup]));
+    expect(result.invoices[0].status).toBe("paid");
+    expect(result.invoices[0].extraPayments).toBe(1);
+  });
+
+  it("reports a partial payment without marking the invoice paid", () => {
+    const request = makeRequest();
+    const partial = makeNote({
+      commitment: hex(73),
+      noteAddressHash: request.noteAddressHashes[0],
+      value: toHexAmount(40n * 10n ** 18n),
+      label: hex(83),
+    });
+    const result = syncInvoicesWithAccount([makeInvoice({ paymentRequest: request })], accountWith([partial]));
+    expect(result.invoices[0].status).toBe("open");
+    expect(result.invoices[0].receivedBaseUnits).toBe((40n * 10n ** 18n).toString());
+  });
+
+  it("does not assign one note to two invoices", () => {
+    const request = makeRequest();
+    const note = makeNote({
+      commitment: hex(74),
+      noteAddressHash: request.noteAddressHashes[0],
+      value: request.amount,
+      label: hex(84),
+    });
+    const a = makeInvoice({ id: "a", number: "INV-1", paymentRequest: request });
+    const b = makeInvoice({ id: "b", number: "INV-2", paymentRequest: request });
+    const result = syncInvoicesWithAccount([a, b], accountWith([note]));
+    expect(result.invoices.map((invoice) => invoice.status)).toEqual(["paid", "open"]);
+  });
+});
+
+describe("invoice link security", () => {
+  const account = privateKeyToAccount(
+    "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
+  );
+
+  async function signedPayload(): Promise<InvoiceSharePayload> {
+    const unsigned = buildUnsignedInvoicePayload(makeInvoice(), "Hushbook Studio");
+    const signature = await account.signMessage({ message: invoiceSigningMessage(unsigned) });
+    return { ...unsigned, signer: account.address, signature };
+  }
+
+  it("produces the same canonical JSON regardless of key order", () => {
+    expect(canonicalJson({ b: 1, a: { d: 2, c: undefined } })).toBe(canonicalJson({ a: { d: 2 }, b: 1 }));
+  });
+
+  it("verifies an untouched signed link", async () => {
+    const payload = await signedPayload();
+    const decoded = decodeInvoiceShare(encodeInvoicePayload(payload));
+    const result = await verifyInvoiceSignature(decoded);
+    expect(result).toEqual({ status: "valid", signer: account.address });
+  });
+
+  it("flags an unsigned link", async () => {
+    const unsigned = buildUnsignedInvoicePayload(makeInvoice(), "Hushbook Studio");
+    const decoded = decodeInvoiceShare(encodeInvoicePayload(unsigned));
+    expect((await verifyInvoiceSignature(decoded)).status).toBe("unsigned");
+  });
+
+  it("rejects a link whose merchant name was edited after signing", async () => {
+    const payload = await signedPayload();
+    const forged = decodeInvoiceShare(encodeInvoicePayload({ ...payload, merchantName: "Trusted Corp" }));
+    expect((await verifyInvoiceSignature(forged)).status).toBe("invalid");
+  });
+
+  it("rejects a link whose payment request was swapped", async () => {
+    const payload = await signedPayload();
+    const forged = {
+      ...payload,
+      request: makeRequest({ noteAddressHashes: [hex(666)] }),
+    };
+    expect((await verifyInvoiceSignature(forged)).status).toBe("invalid");
+  });
+
+  it("refuses links that ask for a token outside the allowlist", () => {
+    const unsigned = buildUnsignedInvoicePayload(makeInvoice(), "Hushbook Studio");
+    const evil = { ...unsigned, request: makeRequest({ tokenId: hex(0xdead) }) };
+    expect(() => decodeInvoiceShare(encodeInvoicePayload(evil))).toThrow(/token/i);
+  });
+
+  it("refuses oversized fields", () => {
+    const unsigned = buildUnsignedInvoicePayload(makeInvoice(), "x".repeat(500));
+    expect(() => decodeInvoiceShare(encodeInvoicePayload(unsigned))).toThrow(/oversized/i);
+  });
+});
+
+class MemoryStorage {
+  private readonly data = new Map<string, string>();
+  get length(): number {
+    return this.data.size;
+  }
+  key(index: number): string | null {
+    return Array.from(this.data.keys())[index] ?? null;
+  }
+  getItem(key: string): string | null {
+    return this.data.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    this.data.set(key, value);
+  }
+  removeItem(key: string): void {
+    this.data.delete(key);
+  }
+  clear(): void {
+    this.data.clear();
+  }
+  dump(): string {
+    return JSON.stringify(Array.from(this.data.entries()));
+  }
+}
+
+describe("encrypted storage", () => {
+  const passphrase = deriveStoragePassphrase(("0x" + "ab".repeat(65)) as Hex);
+  let storage: MemoryStorage;
+
+  beforeEach(() => {
+    storage = new MemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("seals the invoice book and refuses the wrong passphrase", async () => {
+    const prefix = invoiceStorageKey(OWNER);
+    const book = [makeInvoice({ clientName: "Northstar Labs" })];
+    await writeSealed(prefix, book, passphrase);
+    expect(storage.dump()).not.toContain("Northstar");
+    await expect(readSealed(prefix, passphrase)).resolves.toEqual(book);
+    await expect(readSealed(prefix, "wrong passphrase")).rejects.toThrow();
+  }, 30_000);
+
+  it("migrates a plaintext invoice book to the sealed store and removes the plaintext", async () => {
+    const legacyKey = `hushbook:invoices:${OWNER.toLowerCase()}`;
+    storage.setItem(legacyKey, JSON.stringify([makeInvoice({ clientName: "Northstar Labs" })]));
+    const loaded = await loadInvoices(OWNER, passphrase);
+    expect(loaded).toHaveLength(1);
+    expect(storage.getItem(legacyKey)).toBeNull();
+    expect(storage.dump()).not.toContain("Northstar");
+    await expect(loadInvoices(OWNER, passphrase)).resolves.toHaveLength(1);
+  }, 30_000);
+
+  it("moves plaintext note state into the sealed store", async () => {
+    const owner = OWNER.toLowerCase();
+    const legacy = new LocalStorageService({ prefix: `hushbook:${owner}` });
+    await legacy.set(SDK_STORAGE_KEYS.noteManagerState, { notes: [{ noteSecret: "very-secret-value" }] });
+    expect(storage.dump()).toContain("very-secret-value");
+
+    const sealed = await createEncryptedStorage(OWNER, passphrase);
+    expect(await legacy.get(SDK_STORAGE_KEYS.noteManagerState)).toBeNull();
+    expect(storage.dump()).not.toContain("very-secret-value");
+    expect(await sealed.get(SDK_STORAGE_KEYS.noteManagerState)).toEqual({
+      notes: [{ noteSecret: "very-secret-value" }],
+    });
+  }, 30_000);
 });
 
 describe("payment receipts", () => {
@@ -212,7 +448,10 @@ describe("payment receipts", () => {
       label,
       txHash: hex(1234),
     });
-    const receipt = buildPaymentReceipt({ note, invoice: makeInvoice() });
+    const receipt = buildPaymentReceipt({
+      note,
+      invoice: makeInvoice({ amountBaseUnits: toHexAmount(100n) }),
+    });
     return { receipt, fakeHash };
   }
 
@@ -223,8 +462,46 @@ describe("payment receipts", () => {
       hash: (inputs) => hash(inputs),
       readCommitment: async () => 123n,
     });
-    expect(checks).toHaveLength(3);
+    expect(checks.map((check) => check.id)).toEqual([
+      "noteAddressHash",
+      "commitment",
+      "onchain",
+      "consistency",
+      "covers-invoice",
+    ]);
     expect(checks.every((check) => check.ok)).toBe(true);
+  });
+
+  it("fails when the displayed amount is edited", async () => {
+    const { receipt, fakeHash: hash } = makeReceipt();
+    const tampered = {
+      ...receipt,
+      payment: { ...receipt.payment, amount: toHexAmount(999n) },
+    };
+    const checks = await verifyPaymentReceipt(tampered, {
+      hash: (inputs) => hash(inputs),
+      readCommitment: async () => 123n,
+    });
+    expect(checks.find((check) => check.id === "consistency")?.ok).toBe(false);
+  });
+
+  it("fails when the note does not cover the invoice", async () => {
+    const { receipt, fakeHash: hash } = makeReceipt();
+    const tampered = {
+      ...receipt,
+      invoice: { ...receipt.invoice!, amountBaseUnits: toHexAmount(500n) },
+    };
+    const checks = await verifyPaymentReceipt(tampered, {
+      hash: (inputs) => hash(inputs),
+      readCommitment: async () => 123n,
+    });
+    expect(checks.find((check) => check.id === "covers-invoice")?.ok).toBe(false);
+  });
+
+  it("rejects a receipt with no payment section", () => {
+    const { receipt } = makeReceipt();
+    const { payment: _payment, ...rest } = receipt;
+    expect(() => parsePaymentReceipt(JSON.stringify(rest))).toThrow();
   });
 
   it("fails when the label is tampered", async () => {

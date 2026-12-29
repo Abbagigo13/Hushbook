@@ -92,7 +92,7 @@ Browser (Vite + React + TypeScript)
   │    ├─ EIP-712 key derivation (CryptoService.deriveKeysFromSignature)
   │    ├─ PoolSessionBuilder (BNB chain 56 deployment + live /v1/details)
   │    ├─ Note discovery / note state (SDK LocalStorageService)
-  │    └─ Local invoice + receipt store (browser localStorage / sessionStorage)
+  │    └─ Local invoice + note store (encrypted localStorage; receipts handed off in memory)
   ├─ SDK: @0xbow/privacy-pools-v2-sdk 1.2.0
   │    ├─ Payment requests + private transfers
   │    ├─ Yield deposit/withdraw (ppUSDT over Aave v3)
@@ -272,7 +272,9 @@ Full threat model: [Privacy Pools threat model](https://docs.privacypools.com/in
 - **No swaps in the MVP.** Swap-and-deposit / reshield / withdraw-and-swap are stretch goals; the MVP focuses on payment requests, transfers, yield and receipts.
 - **No batch payouts.** Transfers are one recipient per transaction; the SDK supports up to 5 inputs/outputs per proof.
 - **Local-only books.** Invoice metadata and receipts live in browser storage. There is no multi-device sync or team login.
-- **Note state is stored locally by the SDK** (cleartext in localStorage). Treat the browser profile as sensitive; optional AEAD-sealed storage is a roadmap item.
+- **Local state is sealed at rest.** Note and payment-request state, and the invoice book, are encrypted in localStorage (XChaCha20-Poly1305, scrypt-derived key) under a key derived from your wallet signature that lives only in memory. Plaintext data written by earlier versions is migrated and removed on first sign-in. Receipts you export still contain a `noteSecret`, so treat those files as sensitive.
+- **Invoice links are signed by the merchant wallet.** Checkout verifies the signature, shows the signer address, refuses unsigned or edited links, and only accepts allow-listed tokens. A signature proves who issued the link, not that the signer is who they claim to be: payers must recognise the address.
+- **Paid means spendable.** An invoice shows "Awaiting ASP" until the ASP attests the payment, and only then "Paid". Overpayments are accepted, partial payments are shown, and extra qualifying payments are flagged.
 - **No fiat off-ramp, KYC, or custody.** Hushbook is non-custodial.
 - **Recipient registration.** Private transfers require the recipient to have registered a viewing key. Unregistered contractors can be paid through a payment request link instead.
 - **Anonymity set.** Privacy depends on pool volume; BNB Chain's v2 pool is newer than Ethereum's.

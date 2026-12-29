@@ -9,6 +9,7 @@ import {
   loadInvoices,
   sumActiveNotes,
   syncInvoicesWithAccount,
+  type Invoice,
 } from "../lib/invoices";
 import { formatAmount, formatDateTime, formatTokenAmount, noteTimestampMs, shortAddress } from "../lib/format";
 import {
@@ -30,12 +31,40 @@ import {
 } from "../components/icons";
 
 export function Overview() {
-  const { address, session, status, keystoreRegistered, notes, accountExport, isSyncing, lastSync } =
-    useSession();
+  const {
+    address,
+    session,
+    status,
+    keystoreRegistered,
+    notes,
+    accountExport,
+    isSyncing,
+    lastSync,
+    storagePassphrase,
+  } = useSession();
   const [ppUsdtUnderlying, setPpUsdtUnderlying] = useState<bigint | null>(null);
   const [yieldError, setYieldError] = useState<string | null>(null);
+  const [localInvoices, setLocalInvoices] = useState<Invoice[]>([]);
 
   const ppusdtShares = sumActiveNotes(notes, TOKENS.PPUSDT.address);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!address || !storagePassphrase) {
+      setLocalInvoices([]);
+      return;
+    }
+    loadInvoices(address, storagePassphrase)
+      .then((loaded) => {
+        if (!cancelled) setLocalInvoices(loaded);
+      })
+      .catch(() => {
+        if (!cancelled) setLocalInvoices([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [address, storagePassphrase]);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,7 +99,6 @@ export function Overview() {
   const pendingNotes = notes.filter((note) => note.status === NoteStatus.PENDING);
   const activeNotes = notes.filter((note) => note.status === NoteStatus.ACTIVE);
 
-  const localInvoices = address ? loadInvoices(address) : [];
   const syncedInvoices = accountExport
     ? syncInvoicesWithAccount(localInvoices, accountExport).invoices
     : localInvoices;

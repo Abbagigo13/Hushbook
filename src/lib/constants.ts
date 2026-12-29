@@ -63,6 +63,18 @@ export const TOKENS = {
 
 export type TokenInfo = (typeof TOKENS)[keyof typeof TOKENS];
 
+/** Tokens an invoice link may ask for. Anything else is refused at checkout. */
+export const INVOICE_ALLOWED_TOKENS: readonly string[] = [TOKENS.FDUSD.address.toLowerCase()];
+
+export function isInvoiceTokenAllowed(tokenId: string): boolean {
+  return INVOICE_ALLOWED_TOKENS.includes(tokenId.toLowerCase());
+}
+
+/** Pool minimum for FDUSD (10 tokens, 18 decimals). */
+export const MIN_INVOICE_AMOUNT = 10n * 10n ** 18n;
+
+export const MAX_SHARE_FIELD_LENGTH = { merchantName: 80, clientName: 120, description: 500 } as const;
+
 export function getTokenInfo(tokenId: string): TokenInfo | undefined {
   const needle = tokenId.toLowerCase();
   return Object.values(TOKENS).find((t) => t.address.toLowerCase() === needle);

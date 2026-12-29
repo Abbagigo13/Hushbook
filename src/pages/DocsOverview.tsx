@@ -393,11 +393,11 @@ export function DocsOverview() {
               </div>
               <div>
                 <strong>Local books</strong>
-                <p>Invoice metadata, settings and receipts stay on device. The SDK stores note state and payment requests in localStorage.</p>
+                <p>Invoice metadata, note state and payment requests stay on device, encrypted in localStorage under a key derived from your wallet signature and held only in memory.</p>
               </div>
               <div>
                 <strong>Receipt verifier</strong>
-                <p>Recomputes two Poseidon hashes in the browser and checks PoolVault.commitments on BNB Chain.</p>
+                <p>Recomputes two Poseidon hashes in the browser, checks PoolVault.commitments on BNB Chain, and confirms the receipt fields match the note and cover the invoice.</p>
               </div>
             </div>
           </Card>

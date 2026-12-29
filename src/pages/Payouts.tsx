@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { NoteStatus } from "@0xbow/privacy-pools-v2-sdk";
+import type { RelayTransferParams } from "@0xbow/privacy-pools-v2-sdk";
 import { isAddress } from "viem";
 import type { Address } from "viem";
 
@@ -26,6 +27,15 @@ import { IconArrow, IconLock, IconWallet } from "../components/icons";
 
 type AssetKey = "FDUSD" | "PPUSDT";
 
+/** A proven transfer waiting for the user to approve the relayer fee. */
+type PayoutReview = {
+  option: RelayTransferParams;
+  recipient: string;
+  amount: bigint;
+  symbol: string;
+  fee: bigint | null;
+};
+
 export function Payouts() {
   const { session, status, keystoreRegistered, notes, refreshNotes, isSyncing } = useSession();
 
@@ -36,6 +46,7 @@ export function Payouts() {
   const [error, setError] = useState<string | null>(null);
   const [txHash, setTxHash] = useState<string | null>(null);
   const [ppUsdtUnderlying, setPpUsdtUnderlying] = useState<bigint | null>(null);
+  const [review, setReview] = useState<PayoutReview | null>(null);
 
   const token = assetKey === "FDUSD" ? TOKENS.FDUSD : TOKENS.PPUSDT;
   const balance = sumActiveNotes(notes, token.address);
@@ -113,11 +124,34 @@ export function Payouts() {
         tokenId: token.address,
         recipientDiscoveryData: { evmAddress: recipient as Address },
       });
-      const result = await session.relayTransfer(prepared.relayOptions[0]);
+      const option = prepared.relayOptions[0];
+      if (!option) throw new Error("No relayer offered a quote for this payout. Try again shortly.");
+      const feeHex = (option as { feeAmount?: string }).feeAmount;
+      setReview({
+        option,
+        recipient,
+        amount: amountBase,
+        symbol: token.symbol,
+        fee: feeHex ? BigInt(feeHex) : null,
+      });
+    } catch (err) {
+      setError(friendlyError(err));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleConfirmPayout() {
+    if (!session || !review) return;
+    setError(null);
+    setSending(true);
+    try {
+      const result = await session.relayTransfer(review.option);
       if (result.spentNullifiersConfirmed === false) {
         throw new Error("The relayer returned a transaction that did not spend the expected notes.");
       }
       setTxHash(result.txReceipt.txHash);
+      setReview(null);
       setAmount("");
       setRecipient("");
       void refreshNotes();
@@ -230,7 +264,7 @@ export function Payouts() {
                 disabled={!keystoreRegistered || !selection}
                 icon={<IconLock width={16} height={16} />}
               >
-                {sending ? "Proving & relaying…" : "Send private payout"}
+                {sending && !review ? "Generating proof…" : "Review private payout"}
               </Button>
               <span className="muted">
                 Sender, recipient and amount are hidden from the public ledger.
@@ -238,6 +272,29 @@ export function Payouts() {
             </div>
           </form>
           <ProofProgress active={sending} label="Generating transfer proof & relaying payout…" />
+          {review ? (
+            <Callout tone="warning" title="Confirm payout and relayer fee">
+              <div>
+                Send {formatAmount(review.amount, 18, 4)} {review.symbol} to{" "}
+                <span className="mono">{review.recipient}</span>.
+              </div>
+              <div>
+                Relayer fee:{" "}
+                {review.fee !== null
+                  ? `${formatAmount(review.fee, 18, 6)} ${review.symbol}`
+                  : "set by the relayer quote (not shown by the SDK for this option)"}
+                . The relayer charges a fixed fee and, on most assets, a small share of the amount.
+              </div>
+              <div className="form-actions">
+                <Button onClick={() => void handleConfirmPayout()} loading={sending}>
+                  Confirm and relay
+                </Button>
+                <Button variant="ghost" onClick={() => setReview(null)} disabled={sending}>
+                  Cancel
+                </Button>
+              </div>
+            </Callout>
+          ) : null}
           {txHash ? (
             <Callout tone="success" title="Payout sent">
               <ExplorerLink hash={txHash} label="View transaction" />

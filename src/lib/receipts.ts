@@ -34,6 +34,13 @@ export type PaymentReceipt = {
     number: string;
     clientName: string;
     description: string;
+    /** Payment request the invoice was issued against (links the receipt to the signed link). */
+    paymentId?: string;
+    /** Invoice amount in base units; the receipt note must cover it. */
+    amountBaseUnits?: string;
+    merchantName?: string;
+    /** Wallet that signed the invoice link, when it was signed. */
+    signer?: string;
   };
   verification: {
     commitmentFormula: string[];
@@ -83,6 +90,11 @@ export function buildPaymentReceipt(params: {
             number: invoice.number,
             clientName: invoice.clientName,
             description: invoice.description,
+            paymentId: invoice.paymentRequest.paymentId,
+            amountBaseUnits: invoice.amountBaseUnits,
+            ...(invoice.share
+              ? { merchantName: invoice.share.merchantName, signer: invoice.share.signer }
+              : {}),
           },
         }
       : {}),
@@ -114,9 +126,15 @@ export function parsePaymentReceipt(raw: string): PaymentReceipt {
   const r = parsed as Partial<PaymentReceipt>;
   const note = r.note as Partial<PaymentReceipt["note"]> | undefined;
   const pool = r.pool as Partial<PaymentReceipt["pool"]> | undefined;
+  const payment = r.payment as Partial<PaymentReceipt["payment"]> | undefined;
   if (
     r.type !== "privacy-pools-v2-payment-receipt" ||
     r.version !== "1" ||
+    !payment ||
+    !isHex(payment.txHash) ||
+    typeof payment.amountFormatted !== "string" ||
+    !isHex(payment.amount) ||
+    !isHex(payment.toRecipientWallet) ||
     !pool ||
     pool.chainId !== BSC_CHAIN_ID ||
     !isHex(pool.poolAddress) ||
@@ -194,6 +212,36 @@ export async function verifyPaymentReceipt(
       label: "Confirm commitment on BNB Chain",
       ok: false,
       detail: error instanceof Error ? error.message : "On-chain read failed.",
+    });
+  }
+
+  const consistent =
+    sameHex(receipt.payment.amount, note.value) &&
+    sameHex(receipt.pool.tokenId, note.tokenId) &&
+    sameHex(receipt.payment.toRecipientWallet, note.ownerAddress);
+  checks.push({
+    id: "consistency",
+    label: "Receipt fields agree with the note",
+    ok: consistent,
+    detail: consistent
+      ? "Payment amount, token and recipient match the note that was verified."
+      : "The payment amount, token or recipient differs from the verified note. The receipt was edited.",
+  });
+
+  if (receipt.invoice?.amountBaseUnits) {
+    let covers = false;
+    try {
+      covers = BigInt(note.value) >= BigInt(receipt.invoice.amountBaseUnits);
+    } catch {
+      covers = false;
+    }
+    checks.push({
+      id: "covers-invoice",
+      label: `Payment covers invoice ${receipt.invoice.number}`,
+      ok: covers,
+      detail: covers
+        ? "The verified note is at least the invoiced amount."
+        : "The verified note is smaller than the invoiced amount.",
     });
   }
 

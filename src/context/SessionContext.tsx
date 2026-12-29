@@ -18,6 +18,7 @@ import type { Address, PublicClient } from "viem";
 
 import { BSC_CHAIN_ID, BSC_RPC_URL, DEFAULT_BUSINESS_NAME } from "../lib/constants";
 import { friendlyError } from "../lib/errors";
+import { deriveStoragePassphrase } from "../lib/secureStorage";
 import {
   buildSession,
   deriveProtocolKeys,
@@ -53,6 +54,8 @@ type SessionContextValue = {
   publicClient: PublicClient | null;
   noteComputation: NoteComputationService | null;
   relayerDetails: RelayerChainDetails | null;
+  /** In-memory key for sealing local data at rest; null until signed in. */
+  storagePassphrase: string | null;
   keystoreRegistered: boolean;
   notes: Note[];
   accountExport: AccountExport | null;
@@ -84,6 +87,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [publicClient, setPublicClient] = useState<PublicClient | null>(null);
   const [noteComputation, setNoteComputation] = useState<NoteComputationService | null>(null);
   const [relayerDetails, setRelayerDetails] = useState<RelayerChainDetails | null>(null);
+  const [storagePassphrase, setStoragePassphrase] = useState<string | null>(null);
   const [keystoreRegistered, setKeystoreRegistered] = useState(false);
   const [notes, setNotes] = useState<Note[]>([]);
   const [accountExport, setAccountExport] = useState<AccountExport | null>(null);
@@ -111,6 +115,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSession(null);
     setNoteComputation(null);
     setRelayerDetails(null);
+    setStoragePassphrase(null);
     setKeystoreRegistered(false);
     setNotes([]);
     setAccountExport(null);
@@ -197,6 +202,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         addressHash: payload.message.addressHash,
       });
       setStatus("building");
+      const passphrase = deriveStoragePassphrase(signature);
       const chainDetails = await fetchRelayerChainDetails();
       const nextSession = await buildSession({
         ownerAddress: address,
@@ -204,6 +210,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         walletClient,
         protocolKeys,
         chainDetails,
+        storagePassphrase: passphrase,
       });
       const { noteComputation: computation } = await makeNoteComputationService();
       let registered = false;
@@ -215,6 +222,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setSession(nextSession);
       setNoteComputation(computation);
       setRelayerDetails(chainDetails);
+      setStoragePassphrase(passphrase);
       setKeystoreRegistered(registered);
       setStatus("ready");
       void syncNotes(nextSession);
@@ -257,6 +265,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setSession(null);
     setNoteComputation(null);
     setRelayerDetails(null);
+    setStoragePassphrase(null);
     setKeystoreRegistered(false);
     setNotes([]);
     setAccountExport(null);
@@ -318,6 +327,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       publicClient,
       noteComputation,
       relayerDetails,
+      storagePassphrase,
       keystoreRegistered,
       notes,
       accountExport,
@@ -334,6 +344,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       clearSession,
     }),
     [
+      storagePassphrase,
       address,
       chainId,
       status,
