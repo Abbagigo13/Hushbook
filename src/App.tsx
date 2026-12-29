@@ -15,6 +15,7 @@ import { Checkout } from "./pages/Checkout";
 import { DocsOverview } from "./pages/DocsOverview";
 import { Invoices } from "./pages/Invoices";
 import { Landing } from "./pages/Landing";
+import { PrivacyPolicy, Terms } from "./pages/Legal";
 import { Overview } from "./pages/Overview";
 import { Payouts } from "./pages/Payouts";
 import { Privacy } from "./pages/Privacy";
@@ -59,6 +60,8 @@ export default function App() {
             <Route path="audit" element={<Audit />} />
             <Route path="privacy" element={<Privacy />} />
           </Route>
+          <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+          <Route path="/terms" element={<Terms />} />
           <Route path="/pay/:encoded" element={<Checkout />} />
           <Route path="/audit" element={<Navigate to="/app/audit" replace />} />
           <Route path="/privacy" element={<Navigate to="/app/privacy" replace />} />

@@ -4,6 +4,7 @@ import { NavLink, Outlet } from "react-router-dom";
 import { useSession } from "../context/SessionContext";
 import { IS_PUBLIC_RPC_FALLBACK } from "../lib/constants";
 import { shortAddress } from "../lib/format";
+import { SiteFooter } from "./SiteFooter";
 import { Brand, Button, Callout, StatusPill } from "./ui";
 import { IconLock, IconRefresh, IconWallet } from "./icons";
 
@@ -141,10 +142,7 @@ export function AppLayout() {
         <Outlet />
       </div>
 
-      <footer className="app-footer">
-        <span>Hushbook · Privacy Pools v2 on BNB Chain</span>
-        <span className="muted">No custom contracts deployed · official 0xbow deployments</span>
-      </footer>
+      <SiteFooter compact />
     </div>
   );
 }

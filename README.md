@@ -331,4 +331,5 @@ Full threat model: [Privacy Pools threat model](https://docs.privacypools.com/in
 
 - Privacy Pools v2 SDK: MIT (`@0xbow/privacy-pools-v2-sdk`); contracts BUSL-1.1, circuits/relayer GPL-3.0-or-later. See the [monorepo](https://github.com/0xbow-io/privacy-pools-v2-monorepo).
 - The wallet-pay note-data recipe follows the official v2 frontend's `buildPaymentRequestDepositNoteData` pattern (CC BY-NC 4.0 app; this repo re-implements the pure recipe against the SDK).
-- Hushbook application code: MIT (add your preferred license before publishing).
+- Hushbook application code: MIT, copyright (c) 2026 Abbagigo13. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+- In-app legal pages: Privacy Policy (`#/privacy-policy`) and Terms of Use (`#/terms`). They are plain-language templates, not legal advice; have a lawyer review them before commercial use.

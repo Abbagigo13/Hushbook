@@ -1,16 +1,25 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
+import {
+  FlowIllustration,
+  LedgerSplitIllustration,
+  PrivacyShieldIllustration,
+  ReceiptIllustration,
+} from "../components/illustrations";
 import { ParticleField } from "../components/ParticleField";
+import { SiteFooter } from "../components/SiteFooter";
 import { Brand } from "../components/ui";
 import {
   IconArrow,
+  IconClose,
   IconFile,
   IconLock,
+  IconMenu,
   IconReceipt,
   IconSeal,
   IconShield,
   IconSpark,
-  IconWallet,
 } from "../components/icons";
 
 const steps = [
@@ -60,7 +69,10 @@ const features = [
 ];
 
 export function Landing() {
+  const [menuOpen, setMenuOpen] = useState(false);
+
   function scrollToId(id: string) {
+    setMenuOpen(false);
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -94,8 +106,31 @@ export function Landing() {
             <Link to="/app" className="btn btn-primary btn-sm">
               Open Hushbook
             </Link>
+            <button
+              type="button"
+              className="landing-menu-btn"
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={menuOpen}
+              aria-controls="landing-mobile-menu"
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              {menuOpen ? <IconClose width={22} height={22} /> : <IconMenu width={22} height={22} />}
+            </button>
           </div>
         </div>
+        {menuOpen ? (
+          <nav id="landing-mobile-menu" className="landing-mobile-menu" aria-label="Landing menu">
+            <button type="button" onClick={() => scrollToId("problem")}>Problem</button>
+            <button type="button" onClick={() => scrollToId("how")}>How it works</button>
+            <button type="button" onClick={() => scrollToId("privacy")}>Privacy</button>
+            <button type="button" onClick={() => scrollToId("architecture")}>Architecture</button>
+            <Link to="/docs/overview" onClick={() => setMenuOpen(false)}>Documentation</Link>
+            <Link to="/app/audit" onClick={() => setMenuOpen(false)}>Verify a receipt</Link>
+            <Link to="/app" className="landing-mobile-cta" onClick={() => setMenuOpen(false)}>
+              Open Hushbook
+            </Link>
+          </nav>
+        ) : null}
       </header>
 
       <main>
@@ -200,6 +235,9 @@ export function Landing() {
                 client and supplier becomes competitive intelligence.
               </p>
             </div>
+            <div className="illu-wrap">
+              <LedgerSplitIllustration />
+            </div>
             <div className="problem-grid">
               <div className="problem-card">
                 <span className="problem-index">01</span>
@@ -247,6 +285,9 @@ export function Landing() {
                 TypeScript SDK. No custom contracts, no custodial keys.
               </p>
             </div>
+            <div className="illu-wrap illu-wrap-flow">
+              <FlowIllustration />
+            </div>
             <div className="steps-grid">
               {steps.map((step) => (
                 <div key={step.n} className="how-card">
@@ -289,6 +330,9 @@ export function Landing() {
               <Link to="/app/privacy" className="text-link">
                 Read the full privacy model <IconArrow width={15} height={15} />
               </Link>
+              <div className="illu-wrap illu-wrap-shield">
+                <PrivacyShieldIllustration />
+              </div>
             </div>
             <div className="privacy-columns">
               <div className="privacy-column">
@@ -356,8 +400,8 @@ export function Landing() {
 
         <section className="cta-section">
           <div className="cta-inner">
-            <div className="cta-seal">
-              <IconSeal width={34} height={34} />
+            <div className="cta-art">
+              <ReceiptIllustration />
             </div>
             <h2>Open your books. Not your business.</h2>
             <p>

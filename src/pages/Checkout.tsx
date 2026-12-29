@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { PaymentRequest } from "@0xbow/privacy-pools-v2-sdk";
 
+import { SiteFooter } from "../components/SiteFooter";
 import { useSession } from "../context/SessionContext";
 import { BSC_CHAIN_ID, ERC20_BALANCE_ABI, getTokenInfo, getTokenSymbol } from "../lib/constants";
 import { verifyInvoiceSignature, type SignatureCheck } from "../lib/signing";
@@ -530,6 +531,7 @@ export function Checkout() {
           )}
         </div>
       </div>
+      <SiteFooter compact />
     </div>
   );
 }

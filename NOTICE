@@ -1,0 +1,16 @@
+Hushbook
+Copyright (c) 2026 Abbagigo13
+Released under the MIT License (see LICENSE).
+
+Third-party software and services
+
+- @0xbow/privacy-pools-v2-sdk 1.2.0, vendored in vendor/. Copyright (c) 2025-2026
+  0xbow, MIT License. Its own license and third-party notices ship inside the
+  package.
+- Privacy Pools v2 contracts, the Association Set Provider and the relayer are
+  operated by 0xbow and are not part of this repository. Hushbook deploys no
+  contracts of its own.
+- npm dependencies (react, react-router-dom, viem and others) are used under
+  their own licenses. Run `npm ls` or inspect node_modules for the full list.
+- Fonts (Inter, Instrument Serif, IBM Plex Mono) are loaded from Google Fonts
+  under the SIL Open Font License.

@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 
+import { SiteFooter } from "../components/SiteFooter";
 import { Brand, Callout, Card, StatusPill } from "../components/ui";
 import {
   IconArrow,
@@ -524,6 +525,7 @@ npm run check                # typecheck + tests + build`}</code></pre>
           </div>
         </main>
       </div>
+      <SiteFooter compact />
     </div>
   );
 }

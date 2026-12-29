@@ -7,6 +7,11 @@ import {
 
 export const BSC_CHAIN_ID = 56;
 
+export const REPO_URL = "https://github.com/Abbagigo13/Hushbook";
+export const COPYRIGHT_HOLDER = "Abbagigo13";
+export const COPYRIGHT_YEAR = 2026;
+export const LEGAL_LAST_UPDATED = "December 29, 2026";
+
 export const BNB_DEPLOYMENT: DeploymentAddresses = {
   poolAddress: "0x0Eb42804BF897662aF851370eaeAdcDBEC1b97ed",
   entrypointAddress: "0xca1e072236D231130059eeA6Bfceb7F4e9a1F0C3",
